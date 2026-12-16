@@ -1,13 +1,13 @@
 --!nocheck
--- TEL-AVIV / CTF BACKGROUND SKIN - TOUT EN UN (autoexec integre)
--- UN SEUL .LUA A EXECUTER. Installe localement les ressources necessaires et les deux fonds Base64.
+-- TEL-AVIV / CTF BACKGROUND SKIN V1
+-- Un SEUL fichier: installe son core local et affiche les 2 fonds en Base64.
 -- Fichiers générés: TELAVIV/Assets/TA_CTF_Loading_Background.jpg,
 -- TELAVIV/Assets/TA_CTF_StarterMenu_Backdrop.jpg et TELAVIV/CTF_Backgrounds_Core.lua.
 
 local CORE_PATH = 'TELAVIV/CTF_Backgrounds_Core.lua'
 local CORE_SOURCE = [=========[
 --!nocheck
--- TEL-AVIV / CTF Background Skin Core v2.0
+-- TEL-AVIV / CTF Background Skin Core v1.0
 -- Built for PlayerGui only (client visual customization).
 -- Set up early: no game.Loaded:Wait(), so short-lived loading screens can be caught.
 
@@ -17,11 +17,8 @@ local ASSET_DIR = ROOT .. '/Assets'
 local CORE_PATH = ROOT .. '/CTF_Backgrounds_Core.lua'
 local Players = game:GetService('Players')
 
--- Retour minimal dans F9 pour verifier l'installation, sans spam de scan GUI.
+-- Journal de routine désactivé.
 local function log(kind, message)
-    if kind == 'AUTO' or kind == 'ERROR' or kind == 'READY' then
-        print('[TA-BG] [' .. tostring(kind) .. '] ' .. tostring(message))
-    end
 end
 
 if tonumber(game.PlaceId) ~= TARGET_PLACE_ID then
@@ -64,7 +61,7 @@ local function stop()
     end
 end
 
-env.__TA_CTFBackgroundSession = {stop=stop, version='2.0'}
+env.__TA_CTFBackgroundSession = {stop=stop, version='1.0'}
 
 local ASSETS = {
     loading = {
@@ -8360,91 +8357,11 @@ local function startWatch()
     if not gui then log('WARN','PlayerGui pas encore trouvé') end
 end
 
--- Relance aux teleports + installation dans l'autoexec si le dossier
--- de Potassium est accessible depuis le systeme de fichiers de l'executor.
--- Contrairement a queue_on_teleport, le vrai redemarrage apres deconnexion
--- depend de la fonctionnalite Auto Execute de l'executor.
-local AUTOSTART_PATH = ROOT .. '/CTF_Backgrounds_Autoexec.lua'
-local BOOTSTRAP = [[
--- TEL-AVIV CTF Backgrounds: chargeur leger, aucune connexion externe.
-if tonumber(game.PlaceId) ~= 118378543496629 then return end
-if type(readfile) ~= 'function' or type(loadstring) ~= 'function' then return end
-local __ok, __source = pcall(readfile, 'TELAVIV/CTF_Backgrounds_Core.lua')
-if not __ok or type(__source) ~= 'string' or __source == '' then
-    warn('[TA-BG] Core manquant. Relance le script complet une fois.')
-    return
-end
-local __fn, __err = loadstring(__source)
-if not __fn then
-    warn('[TA-BG] Core invalide : ' .. tostring(__err))
-    return
-end
-task.spawn(__fn)
-]]
-
-local function queueTeleport()
-    local queue = queue_on_teleport or queueonteleport
-        or (syn and syn.queue_on_teleport)
-        or (fluxus and fluxus.queue_on_teleport)
-    if type(queue) ~= 'function' then
-        log('AUTO', 'queue_on_teleport indisponible : la relance au teleport n est pas garantie')
-        return false
-    end
-    local ok, err = pcall(queue, BOOTSTRAP)
-    if not ok then log('AUTO', 'Teleport queue erreur : ' .. tostring(err)) end
-    return ok
-end
-
-local function installAutostart()
-    ensureFolder(ROOT)
-    if type(writefile) ~= 'function' then
-        log('AUTO', 'writefile indisponible : installation persistante impossible')
-        return false
-    end
-    local ok,err = pcall(writefile,AUTOSTART_PATH,BOOTSTRAP)
-    if not ok then
-        log('AUTO', 'Ecriture du chargeur impossible : ' .. tostring(err))
-        return false
-    end
-    -- Ne pas creer un faux dossier autoexec : seul un repertoire reconnu par
-    -- Potassium permet de demarrer sans intervention au prochain attach.
-    local destinations = {
-        'autoexec', 'AutoExec', 'Autoexec', 'autoexecute', 'AutoExecute',
-        'workspace/autoexec', 'Workspace/AutoExec',
-    }
-    if type(isfolder) ~= 'function' then
-        log('AUTO', 'Dossier Auto Execute non detectable. Charger manuellement ' .. AUTOSTART_PATH .. ' dans Potassium')
-        return false
-    end
-    for _,folder in ipairs(destinations) do
-        local found,exists=pcall(isfolder,folder)
-        if found and exists then
-            local dest = folder .. '/TELAVIV_CTF_Backgrounds.lua'
-            local written = pcall(writefile,dest,BOOTSTRAP)
-            if written then
-                log('AUTO','Chargeur ecrit dans ' .. dest .. ' (verifie qu il figure dans Auto Execute Potassium)')
-                return true
-            end
-        end
-    end
-    log('AUTO', 'Aucun dossier Auto Execute accessible. Ajoute ' .. AUTOSTART_PATH .. ' dans Auto Execute Potassium une fois')
-    return false
-end
-
--- Faire l'installation AVANT le decodage de deux grandes images.
-local teleportOk = queueTeleport()
-local autoexecOk = installAutostart()
-if teleportOk then
-    log('AUTO','Queue-on-teleport active pour les teleports du meme client')
-end
-if not autoexecOk then
-    log('AUTO','Deconnexion / reconnexion complete : l option Auto Execute de Potassium doit charger le fichier sauvegarde')
-end
+-- Module visuel : aucun enregistrement de lancement automatique.
 
 log('START','PlaceId '..tostring(game.PlaceId)..' | 2 fonds encodés | mode visuel local')
 -- Watch first, BEFORE decoding large Base64 payloads, to catch early loading UI.
 task.spawn(startWatch)
-installTeleport()
 
 task.spawn(function()
     ensureFolder(ROOT)
@@ -8486,12 +8403,7 @@ end
 
 mk('TELAVIV')
 if type(writefile)=='function' then
-    local saved, err = pcall(writefile,CORE_PATH,CORE_SOURCE)
-    if not saved then
-        warn('[TA-BG] Impossible de sauvegarder le core pour la reconnexion : '..tostring(err))
-    end
-else
-    warn('[TA-BG] writefile manquant : reconnexion automatique impossible')
+    pcall(writefile,CORE_PATH,CORE_SOURCE)
 end
 
 if type(loadstring) ~= 'function' then
@@ -8499,8 +8411,6 @@ if type(loadstring) ~= 'function' then
 end
 local run,parseError=loadstring(CORE_SOURCE)
 if not run then
-    warn('[TA-BG] Erreur de syntaxe du core : ' .. tostring(parseError))
     return
 end
-local ok,err = pcall(run)
-if not ok then warn('[TA-BG] Erreur de demarrage : '..tostring(err)) end
+pcall(run)
