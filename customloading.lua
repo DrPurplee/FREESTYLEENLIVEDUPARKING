@@ -1,13 +1,13 @@
 --!nocheck
--- TEL-AVIV / CTF BACKGROUND SKIN V1
--- Un SEUL fichier: installe son core local et affiche les 2 fonds en Base64.
+-- TEL-AVIV / CTF BACKGROUND SKIN - TOUT EN UN (autoexec integre)
+-- UN SEUL .LUA A EXECUTER. Installe localement les ressources necessaires et les deux fonds Base64.
 -- Fichiers générés: TELAVIV/Assets/TA_CTF_Loading_Background.jpg,
 -- TELAVIV/Assets/TA_CTF_StarterMenu_Backdrop.jpg et TELAVIV/CTF_Backgrounds_Core.lua.
 
 local CORE_PATH = 'TELAVIV/CTF_Backgrounds_Core.lua'
 local CORE_SOURCE = [=========[
 --!nocheck
--- TEL-AVIV / CTF Background Skin Core v1.0
+-- TEL-AVIV / CTF Background Skin Core v2.0
 -- Built for PlayerGui only (client visual customization).
 -- Set up early: no game.Loaded:Wait(), so short-lived loading screens can be caught.
 
@@ -17,8 +17,11 @@ local ASSET_DIR = ROOT .. '/Assets'
 local CORE_PATH = ROOT .. '/CTF_Backgrounds_Core.lua'
 local Players = game:GetService('Players')
 
--- Journal de routine désactivé.
+-- Retour minimal dans F9 pour verifier l'installation, sans spam de scan GUI.
 local function log(kind, message)
+    if kind == 'AUTO' or kind == 'ERROR' or kind == 'READY' then
+        print('[TA-BG] [' .. tostring(kind) .. '] ' .. tostring(message))
+    end
 end
 
 if tonumber(game.PlaceId) ~= TARGET_PLACE_ID then
@@ -61,7 +64,7 @@ local function stop()
     end
 end
 
-env.__TA_CTFBackgroundSession = {stop=stop, version='1.0'}
+env.__TA_CTFBackgroundSession = {stop=stop, version='2.0'}
 
 local ASSETS = {
     loading = {
@@ -8357,50 +8360,85 @@ local function startWatch()
     if not gui then log('WARN','PlayerGui pas encore trouvé') end
 end
 
--- Auto-run across teleports/server switches (NOT across a complete Roblox restart).
+-- Relance aux teleports + installation dans l'autoexec si le dossier
+-- de Potassium est accessible depuis le systeme de fichiers de l'executor.
+-- Contrairement a queue_on_teleport, le vrai redemarrage apres deconnexion
+-- depend de la fonctionnalite Auto Execute de l'executor.
+local AUTOSTART_PATH = ROOT .. '/CTF_Backgrounds_Autoexec.lua'
 local BOOTSTRAP = [[
-local __file = 'TELAVIV/CTF_Backgrounds_Core.lua'
-if game.PlaceId ~= 118378543496629 then return end
+-- TEL-AVIV CTF Backgrounds: chargeur leger, aucune connexion externe.
+if tonumber(game.PlaceId) ~= 118378543496629 then return end
 if type(readfile) ~= 'function' or type(loadstring) ~= 'function' then return end
--- Relire la préférence au moment du lancement automatique.
-local __prefOk, __pref = pcall(readfile, 'TELAVIV/auto_exec.txt')
-if __prefOk and type(__pref) == 'string' then
-    __pref = __pref:gsub('%s+', ''):lower()
-    if __pref == '0' or __pref == 'false' or __pref == 'off' then return end
+local __ok, __source = pcall(readfile, 'TELAVIV/CTF_Backgrounds_Core.lua')
+if not __ok or type(__source) ~= 'string' or __source == '' then
+    warn('[TA-BG] Core manquant. Relance le script complet une fois.')
+    return
 end
-local __ok,__source = pcall(readfile,__file)
-if not __ok or type(__source) ~= 'string' then return end
-local __fn,__err = loadstring(__source)
-if __fn then __fn() end
+local __fn, __err = loadstring(__source)
+if not __fn then
+    warn('[TA-BG] Core invalide : ' .. tostring(__err))
+    return
+end
+task.spawn(__fn)
 ]]
 
-local function installTeleport()
+local function queueTeleport()
     local queue = queue_on_teleport or queueonteleport
         or (syn and syn.queue_on_teleport)
         or (fluxus and fluxus.queue_on_teleport)
-    if type(queue)~='function' then
-        log('AUTO', 'queue_on_teleport indisponible (autoexec dans Potassium à activer)')
-        return
+    if type(queue) ~= 'function' then
+        log('AUTO', 'queue_on_teleport indisponible : la relance au teleport n est pas garantie')
+        return false
     end
-    local ok,err = pcall(queue, BOOTSTRAP)
-    log('AUTO', ok and 'queue_on_teleport activé pour la prochaine téléportation'
-        or ('queue_on_teleport erreur: '..tostring(err)))
+    local ok, err = pcall(queue, BOOTSTRAP)
+    if not ok then log('AUTO', 'Teleport queue erreur : ' .. tostring(err)) end
+    return ok
 end
 
-local function tryAutoexecFolder()
-    if type(writefile)~='function' or type(isfolder)~='function' then return end
-    for _,folder in ipairs({'autoexec','AutoExec','Autoexec','autoexecute','AutoExecute'}) do
-        local existsOk,exists = pcall(isfolder,folder)
-        if existsOk and exists then
-            local path = folder..'/TELAVIV_CTF_Backgrounds.lua'
-            local ok = pcall(writefile,path,BOOTSTRAP)
-            if ok then
-                log('AUTO','Bootstrap placé dans '..path..' (selon support de Potassium)')
-                return
+local function installAutostart()
+    ensureFolder(ROOT)
+    if type(writefile) ~= 'function' then
+        log('AUTO', 'writefile indisponible : installation persistante impossible')
+        return false
+    end
+    local ok,err = pcall(writefile,AUTOSTART_PATH,BOOTSTRAP)
+    if not ok then
+        log('AUTO', 'Ecriture du chargeur impossible : ' .. tostring(err))
+        return false
+    end
+    -- Ne pas creer un faux dossier autoexec : seul un repertoire reconnu par
+    -- Potassium permet de demarrer sans intervention au prochain attach.
+    local destinations = {
+        'autoexec', 'AutoExec', 'Autoexec', 'autoexecute', 'AutoExecute',
+        'workspace/autoexec', 'Workspace/AutoExec',
+    }
+    if type(isfolder) ~= 'function' then
+        log('AUTO', 'Dossier Auto Execute non detectable. Charger manuellement ' .. AUTOSTART_PATH .. ' dans Potassium')
+        return false
+    end
+    for _,folder in ipairs(destinations) do
+        local found,exists=pcall(isfolder,folder)
+        if found and exists then
+            local dest = folder .. '/TELAVIV_CTF_Backgrounds.lua'
+            local written = pcall(writefile,dest,BOOTSTRAP)
+            if written then
+                log('AUTO','Chargeur ecrit dans ' .. dest .. ' (verifie qu il figure dans Auto Execute Potassium)')
+                return true
             end
         end
     end
-    log('AUTO','Pas de dossier autoexec accessible : ajoute ce .lua manuellement dans Auto Execute si besoin')
+    log('AUTO', 'Aucun dossier Auto Execute accessible. Ajoute ' .. AUTOSTART_PATH .. ' dans Auto Execute Potassium une fois')
+    return false
+end
+
+-- Faire l'installation AVANT le decodage de deux grandes images.
+local teleportOk = queueTeleport()
+local autoexecOk = installAutostart()
+if teleportOk then
+    log('AUTO','Queue-on-teleport active pour les teleports du meme client')
+end
+if not autoexecOk then
+    log('AUTO','Deconnexion / reconnexion complete : l option Auto Execute de Potassium doit charger le fichier sauvegarde')
 end
 
 log('START','PlaceId '..tostring(game.PlaceId)..' | 2 fonds encodés | mode visuel local')
@@ -8424,7 +8462,6 @@ task.spawn(function()
         end
         scanGui()
     end
-    tryAutoexecFolder()
     log('READY','Surveille PlayerGui.Game.System_Loading.Background et StarterMenu.System_StarterMenu.Backdrop')
 end)
 
@@ -8449,7 +8486,12 @@ end
 
 mk('TELAVIV')
 if type(writefile)=='function' then
-    pcall(writefile,CORE_PATH,CORE_SOURCE)
+    local saved, err = pcall(writefile,CORE_PATH,CORE_SOURCE)
+    if not saved then
+        warn('[TA-BG] Impossible de sauvegarder le core pour la reconnexion : '..tostring(err))
+    end
+else
+    warn('[TA-BG] writefile manquant : reconnexion automatique impossible')
 end
 
 if type(loadstring) ~= 'function' then
@@ -8457,6 +8499,8 @@ if type(loadstring) ~= 'function' then
 end
 local run,parseError=loadstring(CORE_SOURCE)
 if not run then
+    warn('[TA-BG] Erreur de syntaxe du core : ' .. tostring(parseError))
     return
 end
-pcall(run)
+local ok,err = pcall(run)
+if not ok then warn('[TA-BG] Erreur de demarrage : '..tostring(err)) end
