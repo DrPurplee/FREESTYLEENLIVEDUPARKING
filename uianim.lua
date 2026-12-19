@@ -52452,7 +52452,7 @@ function WindowMethods:BuildInterfaceTab(tab)
             "Mia",
             "Zarzour",
             "BTBJ",
-            "TA-Lavande",
+            "TA-Animated1",
             "Silver",
         },
         Default = self.ThemeName or "Silver",
